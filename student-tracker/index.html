@@ -1,0 +1,2239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Tracker - Smart Study Planner</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container { max-width: 1400px; margin: 0 auto; }
+        header { text-align: center; color: white; margin-bottom: 20px; }
+        header h1 { font-size: 2.2rem; margin-bottom: 8px; }
+        header p { opacity: 0.9; font-size: 1rem; }
+
+        /* Course Colors */
+        .course-neuro { --course-color: #e74c3c; --course-bg: #fdecea; --course-light: #fadbd8; }
+        .course-immuno { --course-color: #3498db; --course-bg: #ebf5fb; --course-light: #d4e6f1; }
+        .course-cond { --course-color: #9b59b6; --course-bg: #f4ecf7; --course-light: #e8daef; }
+        .course-ochem { --course-color: #e67e22; --course-bg: #fef5e7; --course-light: #fdebd0; }
+        .course-history { --course-color: #27ae60; --course-bg: #e9f7ef; --course-light: #d4efdf; }
+        .course-other { --course-color: #7f8c8d; --course-bg: #f4f6f6; --course-light: #e5e8e8; }
+
+        /* Course Legend */
+        .course-legend {
+            display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 15px;
+            background: white; padding: 12px 15px; border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        .legend-item {
+            display: flex; align-items: center; gap: 6px; padding: 4px 10px;
+            border-radius: 15px; font-size: 0.75rem; font-weight: 600;
+        }
+        .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+        .stats { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; }
+        .stat {
+            background: white; color: #333; padding: 10px 14px; border-radius: 10px;
+            text-align: center; box-shadow: 0 4px 15px rgba(0,0,0,0.1); flex: 1; min-width: 100px;
+        }
+        .stat-number { font-size: 1.4rem; font-weight: 700; color: #667eea; }
+        .stat-number.warning { color: #e17055; }
+        .stat-number.danger { color: #d63031; }
+        .stat-number.success { color: #00b894; }
+        .stat-label { font-size: 0.75rem; color: #666; margin-top: 2px; }
+
+        .card {
+            background: white; border-radius: 16px; padding: 18px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1); margin-bottom: 15px;
+        }
+        .card h2 { color: #333; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; font-size: 1.1rem; }
+
+        .dashboard { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px; }
+        @media (max-width: 1200px) { .dashboard { grid-template-columns: 1fr 1fr; } }
+        @media (max-width: 800px) { .dashboard { grid-template-columns: 1fr; } }
+
+        .form-group { margin-bottom: 10px; }
+        .form-group label { display: block; margin-bottom: 3px; font-weight: 600; color: #333; font-size: 0.8rem; }
+        .form-group input, .form-group select {
+            width: 100%; padding: 8px 10px; border: 2px solid #e0e0e0;
+            border-radius: 8px; font-size: 0.9rem; transition: border-color 0.3s;
+        }
+        .form-group input:focus, .form-group select:focus { outline: none; border-color: #667eea; }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+        .btn {
+            padding: 8px 16px; border: none; border-radius: 8px; font-size: 0.9rem;
+            cursor: pointer; transition: transform 0.2s, box-shadow 0.2s; width: 100%;
+        }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+        .btn-primary { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; }
+        .btn-small { padding: 4px 8px; font-size: 0.7rem; width: auto; }
+        .btn-success { background: #00b894; color: white; }
+        .btn-danger { background: #ff6b6b; color: white; }
+        .btn-secondary { background: #e0e0e0; color: #333; }
+        .btn-warning { background: #fdcb6e; color: #333; }
+
+        .list { list-style: none; max-height: 400px; overflow-y: auto; }
+        .list-item {
+            padding: 12px; border-radius: 10px; margin-bottom: 8px;
+            border-left: 5px solid var(--course-color, #667eea);
+            background: var(--course-bg, #f8f9fa);
+            transition: all 0.2s;
+        }
+        .list-item:hover { transform: translateX(3px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        .list-item.completed { opacity: 0.5; }
+
+        .item-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 5px; flex-wrap: wrap; gap: 4px; }
+        .item-title { font-weight: 600; color: #333; flex: 1; font-size: 0.9rem; }
+        .item-type { font-size: 0.65rem; padding: 2px 6px; border-radius: 8px; font-weight: 600; }
+        .type-exam { background: #ffe0e0; color: #d63031; }
+        .type-midterm { background: #fff3e0; color: #e17055; }
+        .type-quiz { background: #e0f0ff; color: #0984e3; }
+        .type-assignment { background: #e0ffe0; color: #00b894; }
+        .type-project { background: #f0e0ff; color: #6c5ce7; }
+
+        .course-badge {
+            font-size: 0.65rem; padding: 2px 8px; border-radius: 8px; font-weight: 600;
+            background: var(--course-color, #667eea); color: white;
+        }
+
+        .item-meta { font-size: 0.75rem; color: #666; margin-bottom: 6px; }
+        .item-meta span { margin-right: 10px; }
+        .due-urgent { color: #d63031; font-weight: 600; }
+        .due-soon { color: #e17055; font-weight: 600; }
+
+        .progress-container { margin: 6px 0; }
+        .progress-label { display: flex; justify-content: space-between; font-size: 0.7rem; color: #666; margin-bottom: 2px; }
+        .progress-bar { height: 5px; background: #e0e0e0; border-radius: 3px; overflow: hidden; }
+        .progress-fill { height: 100%; border-radius: 3px; transition: width 0.3s; background: var(--course-color, #667eea); }
+
+        .item-actions { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+
+        .priority-badge { font-size: 0.6rem; padding: 2px 5px; border-radius: 6px; font-weight: 700; }
+        .priority-badge.critical { background: #d63031; color: white; }
+        .priority-badge.high { background: #e17055; color: white; }
+        .priority-badge.medium { background: #fdcb6e; color: #333; }
+        .priority-badge.low { background: #00b894; color: white; }
+
+        .score-badge { font-size: 0.65rem; padding: 2px 6px; border-radius: 6px; font-weight: 600; }
+        .score-a { background: #00b894; color: white; }
+        .score-b { background: #00cec9; color: white; }
+        .score-c { background: #fdcb6e; color: #333; }
+        .score-d { background: #e17055; color: white; }
+        .score-f { background: #d63031; color: white; }
+
+        .modal-overlay {
+            display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.6); z-index: 1000; align-items: center; justify-content: center;
+        }
+        .modal-overlay.active { display: flex; }
+        .modal { background: white; border-radius: 16px; max-width: 500px; width: 90%; max-height: 85vh; overflow: hidden; display: flex; flex-direction: column; }
+        .modal-header { padding: 14px 18px; border-bottom: 1px solid #e0e0e0; display: flex; justify-content: space-between; align-items: center; }
+        .modal-header h3 { color: #333; font-size: 1rem; }
+        .modal-close { background: none; border: none; font-size: 1.4rem; cursor: pointer; color: #666; }
+        .modal-body { padding: 18px; overflow-y: auto; flex: 1; }
+        .modal-footer { padding: 10px 18px; border-top: 1px solid #e0e0e0; display: flex; gap: 8px; justify-content: flex-end; }
+
+        .study-history { margin-top: 10px; max-height: 120px; overflow-y: auto; }
+        .study-entry { display: flex; justify-content: space-between; padding: 5px 8px; background: #f8f9fa; border-radius: 6px; margin-bottom: 4px; font-size: 0.8rem; }
+
+        .empty-state { text-align: center; padding: 25px; color: #999; }
+        .empty-state .icon { font-size: 2rem; margin-bottom: 6px; }
+
+        .upload-area {
+            border: 2px dashed #667eea; border-radius: 10px; padding: 15px;
+            text-align: center; cursor: pointer; transition: all 0.3s; background: #f8f9ff;
+        }
+        .upload-area:hover { background: #eef0ff; }
+        .upload-area p { color: #666; font-size: 0.8rem; }
+        #pdf-input { display: none; }
+
+        .tabs { display: flex; gap: 4px; margin-bottom: 10px; flex-wrap: wrap; }
+        .tab { padding: 5px 12px; border: none; background: #e0e0e0; border-radius: 12px; cursor: pointer; font-size: 0.75rem; }
+        .tab.active { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; }
+
+        .recommendation { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 12px; border-radius: 12px; margin-bottom: 15px; }
+        .recommendation h3 { margin-bottom: 8px; font-size: 0.9rem; }
+        .recommendation-item { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; margin-bottom: 4px; border-radius: 8px; }
+        .rec-course-dot { width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; }
+        .rec-title { font-weight: 500; font-size: 0.85rem; flex: 1; display: flex; align-items: center; }
+        .rec-time { background: rgba(255,255,255,0.2); padding: 2px 8px; border-radius: 10px; font-size: 0.75rem; }
+        .rec-adjusted { font-size: 0.65rem; opacity: 0.8; margin-left: 6px; }
+
+        .quick-task-input { display: flex; gap: 6px; margin-bottom: 10px; }
+        .quick-task-input input { flex: 1; padding: 8px 10px; border: 2px solid #e0e0e0; border-radius: 8px; font-size: 0.9rem; }
+        .quick-task-input input:focus { outline: none; border-color: #667eea; }
+
+        .todo-item { display: flex; align-items: center; padding: 8px; background: #f8f9fa; border-radius: 8px; margin-bottom: 5px; border-left: 3px solid #667eea; }
+        .todo-item input[type="checkbox"] { width: 16px; height: 16px; margin-right: 8px; cursor: pointer; }
+        .todo-item.completed .todo-text { text-decoration: line-through; opacity: 0.6; }
+        .todo-text { flex: 1; font-size: 0.85rem; }
+        .todo-time { font-size: 0.7rem; color: #667eea; margin-right: 6px; font-weight: 600; }
+
+        .timer-btn { background: #667eea; color: white; border: none; padding: 3px 6px; border-radius: 4px; font-size: 0.65rem; cursor: pointer; }
+        .timer-btn.active { background: #d63031; animation: pulse 1s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
+
+        .insights-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+        @media (max-width: 600px) { .insights-grid { grid-template-columns: 1fr; } }
+        .insight-card { background: #f8f9fa; padding: 12px; border-radius: 10px; }
+        .insight-card h4 { font-size: 0.8rem; color: #666; margin-bottom: 6px; }
+        .insight-value { font-size: 1.2rem; font-weight: 700; color: #667eea; }
+        .insight-detail { font-size: 0.75rem; color: #999; margin-top: 3px; }
+
+        .course-performance { margin-top: 10px; }
+        .course-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-radius: 6px; margin-bottom: 5px; border-left: 4px solid var(--course-color, #667eea); background: var(--course-bg, #f8f9fa); }
+        .course-row .course-name { font-weight: 600; font-size: 0.8rem; }
+        .course-stats { display: flex; gap: 12px; font-size: 0.75rem; color: #666; }
+
+        .loading { text-align: center; padding: 25px; }
+        .loading .spinner { width: 30px; height: 30px; border: 3px solid #e0e0e0; border-top-color: #667eea; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 8px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Auth styles */
+        .auth-bar {
+            display: flex; justify-content: space-between; align-items: center;
+            background: rgba(255,255,255,0.15); padding: 8px 15px; border-radius: 10px; margin-bottom: 15px;
+        }
+        .auth-user { display: flex; align-items: center; gap: 10px; color: white; }
+        .auth-user img { width: 32px; height: 32px; border-radius: 50%; }
+        .auth-user span { font-size: 0.85rem; }
+        .auth-btn {
+            background: white; color: #667eea; border: none; padding: 8px 16px;
+            border-radius: 20px; font-weight: 600; cursor: pointer; font-size: 0.85rem;
+            display: flex; align-items: center; gap: 8px; transition: transform 0.2s;
+        }
+        .auth-btn:hover { transform: scale(1.05); }
+        .auth-btn.logout { background: rgba(255,255,255,0.2); color: white; padding: 6px 12px; font-size: 0.75rem; }
+        .sync-status { font-size: 0.7rem; opacity: 0.8; }
+        .sync-status.syncing { color: #fdcb6e; }
+        .sync-status.synced { color: #55efc4; }
+        .sync-status.offline { color: #ff7675; }
+        .login-screen {
+            text-align: center; padding: 60px 20px; background: white; border-radius: 20px;
+            max-width: 400px; margin: 50px auto; box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+        }
+        .login-screen h2 { color: #333; margin-bottom: 10px; }
+        .login-screen p { color: #666; margin-bottom: 25px; }
+        .google-btn {
+            background: white; border: 2px solid #e0e0e0; padding: 12px 24px; border-radius: 30px;
+            font-size: 1rem; cursor: pointer; display: inline-flex; align-items: center; gap: 10px;
+            transition: all 0.3s;
+        }
+        .google-btn:hover { border-color: #667eea; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        .google-btn img { width: 20px; height: 20px; }
+
+        .grade-input { display: flex; gap: 8px; align-items: center; }
+        .grade-input input { width: 70px; }
+        .grade-preview { font-size: 0.85rem; color: #666; }
+
+        /* Course filter tabs */
+        .course-tabs { display: flex; gap: 4px; margin-bottom: 10px; flex-wrap: wrap; }
+        .course-tab {
+            padding: 4px 10px; border: none; border-radius: 12px; cursor: pointer;
+            font-size: 0.7rem; font-weight: 600; transition: all 0.2s;
+            background: var(--course-light, #e0e0e0); color: var(--course-color, #333);
+        }
+        .course-tab.active { background: var(--course-color, #667eea); color: white; }
+        .course-tab:hover:not(.active) { opacity: 0.8; }
+    </style>
+</head>
+<body>
+    <!-- Login Screen (shown when not authenticated) -->
+    <div id="login-screen" class="container" style="display:none;">
+        <div class="login-screen">
+            <h2>Smart Study Planner</h2>
+            <p>Sign in to sync your study plan across devices</p>
+            <button class="google-btn" onclick="signInWithGoogle()">
+                <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google">
+                Sign in with Google
+            </button>
+            <p style="margin-top:20px;font-size:0.8rem;color:#999;">Share with family to monitor progress in real-time</p>
+        </div>
+    </div>
+
+    <!-- Family Code Screen (shown after auth, before main app) -->
+    <div id="family-screen" class="container" style="display:none;">
+        <div class="login-screen" style="max-width:450px;">
+            <h2>Family Sharing</h2>
+            <p>Create or join a family group to share data</p>
+
+            <div style="margin:25px 0;">
+                <button class="google-btn" onclick="createFamilyCode()" style="width:100%;justify-content:center;margin-bottom:15px;">
+                    Create New Family Code
+                </button>
+
+                <div style="text-align:center;color:#999;margin:15px 0;">— OR —</div>
+
+                <div style="text-align:left;">
+                    <label style="font-weight:600;color:#333;font-size:0.9rem;">Join with existing code:</label>
+                    <div style="display:flex;gap:8px;margin-top:8px;">
+                        <input type="text" id="join-code-input" placeholder="Enter family code"
+                            style="flex:1;padding:12px;border:2px solid #e0e0e0;border-radius:8px;font-size:1rem;text-transform:uppercase;">
+                        <button class="auth-btn" onclick="joinFamilyCode()" style="border-radius:8px;">Join</button>
+                    </div>
+                </div>
+            </div>
+
+            <p style="font-size:0.8rem;color:#999;">Your son can join using the same code to see live updates</p>
+            <button style="margin-top:15px;background:none;border:none;color:#667eea;cursor:pointer;font-size:0.85rem;" onclick="signOutUser()">Sign out</button>
+        </div>
+    </div>
+
+    <!-- Main App (shown when authenticated) -->
+    <div id="main-app" class="container" style="display:none;">
+        <!-- Auth Bar -->
+        <div class="auth-bar">
+            <div class="auth-user">
+                <img id="user-photo" src="" alt="User">
+                <div>
+                    <span id="user-name">User</span>
+                    <div id="sync-status" class="sync-status synced">Synced</div>
+                </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+                <div style="text-align:right;">
+                    <div style="font-size:0.7rem;opacity:0.7;">Family Code</div>
+                    <div id="family-code-display" style="font-weight:700;font-size:0.9rem;letter-spacing:1px;">------</div>
+                </div>
+                <button class="auth-btn logout" onclick="leaveFamilyGroup()">Leave</button>
+                <button class="auth-btn logout" onclick="signOutUser()">Sign Out</button>
+            </div>
+        </div>
+
+        <header>
+            <h1>Smart Study Planner</h1>
+            <p>Spring Semester - 5 Classes</p>
+        </header>
+
+        <!-- Course Legend -->
+        <div class="course-legend">
+            <div class="legend-item course-neuro"><span class="legend-dot" style="background:#e74c3c;"></span>Neuroscience</div>
+            <div class="legend-item course-immuno"><span class="legend-dot" style="background:#3498db;"></span>Immunology</div>
+            <div class="legend-item course-cond"><span class="legend-dot" style="background:#9b59b6;"></span>Conditioning & Learning</div>
+            <div class="legend-item course-ochem"><span class="legend-dot" style="background:#e67e22;"></span>Organic Chem 2</div>
+            <div class="legend-item course-history"><span class="legend-dot" style="background:#27ae60;"></span>US History</div>
+        </div>
+
+        <div class="stats">
+            <div class="stat">
+                <div class="stat-number" id="stat-urgent">0</div>
+                <div class="stat-label">Need Attention</div>
+            </div>
+            <div class="stat">
+                <div class="stat-number" id="stat-upcoming">0</div>
+                <div class="stat-label">This Week</div>
+            </div>
+            <div class="stat">
+                <div class="stat-number" id="stat-hours-today">0h</div>
+                <div class="stat-label">Study Today</div>
+            </div>
+            <div class="stat">
+                <div class="stat-number" id="stat-avg-score">-</div>
+                <div class="stat-label">Avg Score</div>
+            </div>
+            <div class="stat">
+                <div class="stat-number" id="stat-hours-needed">0h</div>
+                <div class="stat-label">Hours Left</div>
+            </div>
+        </div>
+
+        <div class="recommendation" id="recommendation">
+            <h3>Today's Study Plan</h3>
+            <div id="recommendation-list">
+                <p style="opacity: 0.8;">Add exams and assignments to see your plan</p>
+            </div>
+        </div>
+
+        <div class="dashboard">
+            <div class="card">
+                <h2>&#128218; Exams & Quizzes</h2>
+                <div class="form-group">
+                    <label>Event Name</label>
+                    <input type="text" id="event-name" placeholder="e.g., Midterm Exam">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Type</label>
+                        <select id="event-type" onchange="updateEventHours()">
+                            <option value="quiz">Quiz</option>
+                            <option value="midterm">Midterm</option>
+                            <option value="exam">Final Exam</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Course</label>
+                        <select id="event-course" onchange="updateEventHours()">
+                            <option value="Fundamentals of Neuroscience">Neuroscience</option>
+                            <option value="Immunology">Immunology</option>
+                            <option value="Conditioning and Learning">Conditioning & Learning</option>
+                            <option value="Organic Chemistry 2">Organic Chem 2</option>
+                            <option value="History of United States">US History</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Date</label>
+                        <input type="date" id="event-date">
+                    </div>
+                    <div class="form-group">
+                        <label>Est. Hours <span id="event-hours-hint" style="font-weight:normal;color:#667eea;font-size:0.7rem;"></span></label>
+                        <input type="number" id="event-hours" min="1" value="5">
+                    </div>
+                </div>
+                <button class="btn btn-primary" onclick="addEvent()">Add Event</button>
+
+                <div class="course-tabs" style="margin-top: 12px;">
+                    <button class="course-tab active" style="--course-color:#667eea;--course-light:#e0e0e0;" onclick="filterEvents('all', this)">All</button>
+                    <button class="course-tab course-neuro" onclick="filterEvents('Fundamentals of Neuroscience', this)">Neuro</button>
+                    <button class="course-tab course-immuno" onclick="filterEvents('Immunology', this)">Immuno</button>
+                    <button class="course-tab course-cond" onclick="filterEvents('Conditioning and Learning', this)">C&L</button>
+                    <button class="course-tab course-ochem" onclick="filterEvents('Organic Chemistry 2', this)">OChem</button>
+                    <button class="course-tab course-history" onclick="filterEvents('History of United States', this)">History</button>
+                </div>
+                <ul class="list" id="events-list"></ul>
+            </div>
+
+            <div class="card">
+                <h2>&#128221; Assignments</h2>
+                <div class="form-group">
+                    <label>Assignment Name</label>
+                    <input type="text" id="assign-name" placeholder="e.g., Lab Report">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Type</label>
+                        <select id="assign-type" onchange="updateAssignHours()">
+                            <option value="assignment">Assignment</option>
+                            <option value="project">Project</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Course</label>
+                        <select id="assign-course" onchange="updateAssignHours()">
+                            <option value="Fundamentals of Neuroscience">Neuroscience</option>
+                            <option value="Immunology">Immunology</option>
+                            <option value="Conditioning and Learning">Conditioning & Learning</option>
+                            <option value="Organic Chemistry 2">Organic Chem 2</option>
+                            <option value="History of United States">US History</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Due Date</label>
+                        <input type="date" id="assign-date">
+                    </div>
+                    <div class="form-group">
+                        <label>Est. Hours <span id="assign-hours-hint" style="font-weight:normal;color:#667eea;font-size:0.7rem;"></span></label>
+                        <input type="number" id="assign-hours" min="1" value="4">
+                    </div>
+                </div>
+                <button class="btn btn-primary" onclick="addAssignment()">Add Assignment</button>
+
+                <div class="course-tabs" style="margin-top: 12px;">
+                    <button class="course-tab active" style="--course-color:#667eea;--course-light:#e0e0e0;" onclick="filterAssignments('all', this)">All</button>
+                    <button class="course-tab course-neuro" onclick="filterAssignments('Fundamentals of Neuroscience', this)">Neuro</button>
+                    <button class="course-tab course-immuno" onclick="filterAssignments('Immunology', this)">Immuno</button>
+                    <button class="course-tab course-cond" onclick="filterAssignments('Conditioning and Learning', this)">C&L</button>
+                    <button class="course-tab course-ochem" onclick="filterAssignments('Organic Chemistry 2', this)">OChem</button>
+                    <button class="course-tab course-history" onclick="filterAssignments('History of United States', this)">History</button>
+                </div>
+                <ul class="list" id="assignments-list"></ul>
+            </div>
+
+            <div class="card">
+                <h2>&#10003; Quick Tasks</h2>
+                <div class="quick-task-input">
+                    <input type="text" id="todo-input" placeholder="Add a task..." onkeypress="if(event.key==='Enter')addTodo()">
+                    <button class="btn btn-primary btn-small" onclick="addTodo()">Add</button>
+                </div>
+                <ul class="list" id="todo-list" style="max-height: 150px;"></ul>
+
+                <h2 style="margin-top: 15px;">&#128200; Course Performance</h2>
+                <div id="insights-section"></div>
+
+                <h2 style="margin-top: 15px;">&#128196; Bulk Import</h2>
+                <div class="upload-area" onclick="document.getElementById('pdf-input').click()">
+                    <p><strong>Drop PDFs</strong> or click to browse</p>
+                    <p style="font-size:0.7rem;margin-top:4px;">Multiple files supported</p>
+                </div>
+                <input type="file" id="pdf-input" accept=".pdf" multiple onchange="handleFileSelect(event)">
+                <div style="display:flex;gap:6px;margin-top:8px;">
+                    <button class="btn btn-secondary" style="flex:1;" onclick="openBulkAddModal()">Bulk Add</button>
+                    <button class="btn btn-primary" style="flex:1;" onclick="openIcsModal()">Canvas ICS</button>
+                </div>
+            </div>
+        </div>
+    </div><!-- end main-app -->
+
+    <!-- Study Modal -->
+    <div class="modal-overlay" id="study-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Log Study Time</h3>
+                <button class="modal-close" onclick="closeStudyModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div id="study-item-info"></div>
+                <div class="form-group">
+                    <label>Hours Studied</label>
+                    <input type="number" id="study-hours" min="0.25" step="0.25" value="1">
+                </div>
+                <div class="form-group">
+                    <label>Notes (optional)</label>
+                    <input type="text" id="study-notes" placeholder="What did you cover?">
+                </div>
+                <div class="study-history" id="study-history"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeStudyModal()">Cancel</button>
+                <button class="btn btn-success" onclick="logStudyTime()">Log Time</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Complete Modal -->
+    <div class="modal-overlay" id="complete-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Complete & Record Score</h3>
+                <button class="modal-close" onclick="closeCompleteModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div id="complete-item-info"></div>
+                <div class="form-group">
+                    <label>Score (0-100)</label>
+                    <div class="grade-input">
+                        <input type="number" id="complete-score" min="0" max="100" placeholder="85" oninput="updateGradePreview()">
+                        <span class="grade-preview" id="grade-preview">Enter score</span>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Reflection (optional)</label>
+                    <input type="text" id="complete-notes" placeholder="What to improve?">
+                </div>
+                <p style="font-size: 0.8rem; color: #666; margin-top: 8px;">Score adjusts future study recommendations.</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeCompleteModal()">Cancel</button>
+                <button class="btn btn-warning btn-small" onclick="completeWithoutScore()">Skip</button>
+                <button class="btn btn-success" onclick="completeWithScore()">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Task Modal -->
+    <div class="modal-overlay" id="task-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Task Time Log</h3>
+                <button class="modal-close" onclick="closeTaskModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div id="task-info"></div>
+                <div class="form-group">
+                    <label>Time Spent (minutes)</label>
+                    <input type="number" id="task-minutes" min="1" value="30">
+                </div>
+                <div class="study-history" id="task-history"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeTaskModal()">Cancel</button>
+                <button class="btn btn-success" onclick="logTaskTime()">Log Time</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PDF Modal -->
+    <div class="modal-overlay" id="extraction-modal">
+        <div class="modal" style="max-width:600px;">
+            <div class="modal-header">
+                <h3>Extracted Items</h3>
+                <button class="modal-close" onclick="closeExtractionModal()">&times;</button>
+            </div>
+            <div class="modal-body" id="extraction-body" style="max-height:60vh;"></div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeExtractionModal()">Cancel</button>
+                <button class="btn btn-warning btn-small" onclick="selectAllExtracted(true)">All</button>
+                <button class="btn btn-secondary btn-small" onclick="selectAllExtracted(false)">None</button>
+                <button class="btn btn-success" onclick="importExtracted()">Import Selected</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ICS Import Modal -->
+    <div class="modal-overlay" id="ics-modal">
+        <div class="modal" style="max-width:550px;">
+            <div class="modal-header">
+                <h3>Import from Canvas Calendar</h3>
+                <button class="modal-close" onclick="closeIcsModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Canvas Calendar Feed URL</label>
+                    <input type="text" id="ics-url" placeholder="https://canvas.fsu.edu/feeds/calendars/user_....ics">
+                </div>
+                <p style="font-size:0.75rem;color:#666;margin-bottom:12px;">
+                    Find this in Canvas: Calendar → Calendar Feed (bottom right) → Copy the URL
+                </p>
+                <div class="form-group">
+                    <label>Course Code Mapping</label>
+                    <p style="font-size:0.7rem;color:#999;margin-bottom:6px;">Map your Canvas course codes to your classes:</p>
+                </div>
+                <div id="course-mapping" style="font-size:0.8rem;">
+                    <div style="display:flex;gap:6px;margin-bottom:4px;align-items:center;">
+                        <input type="text" class="course-code" placeholder="PCB4843" style="width:100px;padding:4px 6px;font-size:0.8rem;">
+                        <span>→</span>
+                        <select class="course-map" style="flex:1;padding:4px;font-size:0.8rem;">
+                            <option value="Fundamentals of Neuroscience">Neuroscience</option>
+                            <option value="Immunology">Immunology</option>
+                            <option value="Conditioning and Learning">Conditioning & Learning</option>
+                            <option value="Organic Chemistry 2">Organic Chem 2</option>
+                            <option value="History of United States">US History</option>
+                        </select>
+                        <button class="btn btn-danger btn-small" onclick="this.parentElement.remove()">X</button>
+                    </div>
+                </div>
+                <button class="btn btn-secondary btn-small" style="margin-top:6px;" onclick="addCourseMapping()">+ Add Mapping</button>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeIcsModal()">Cancel</button>
+                <button class="btn btn-success" onclick="fetchIcsCalendar()">Fetch Calendar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bulk Add Modal -->
+    <div class="modal-overlay" id="bulk-add-modal">
+        <div class="modal" style="max-width:600px;">
+            <div class="modal-header">
+                <h3>Quick Bulk Add</h3>
+                <button class="modal-close" onclick="closeBulkAddModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Default Course</label>
+                    <select id="bulk-default-course">
+                        <option value="Fundamentals of Neuroscience">Neuroscience</option>
+                        <option value="Immunology">Immunology</option>
+                        <option value="Conditioning and Learning">Conditioning & Learning</option>
+                        <option value="Organic Chemistry 2">Organic Chem 2</option>
+                        <option value="History of United States">US History</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Enter items (one per line)</label>
+                    <textarea id="bulk-add-text" rows="10" style="width:100%;padding:10px;border:2px solid #e0e0e0;border-radius:8px;font-size:0.85rem;font-family:inherit;resize:vertical;" placeholder="Format examples:
+Quiz 1 - Jan 25
+Midterm - 2/15/2026 - Immunology
+Lab Report - March 5 - assignment
+Final Exam - May 10
+
+Supported types: quiz, midterm, exam, assignment, project
+Course names: Neuro, Immuno, C&L, OChem, History"></textarea>
+                </div>
+                <p style="font-size:0.75rem;color:#666;">Tip: Include course name or type in each line to auto-detect. Dates can be "Jan 25", "1/25", or "January 25, 2026"</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeBulkAddModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="parseBulkAdd()">Preview</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== FIREBASE CONFIG ====================
+        const firebaseConfig = {
+            apiKey: "AIzaSyDIafQyn22un_7TyCiS4DjtoIvB8zPo7Dk",
+            authDomain: "mastermind-to-do.firebaseapp.com",
+            projectId: "mastermind-to-do",
+            storageBucket: "mastermind-to-do.firebasestorage.app",
+            messagingSenderId: "174158700154",
+            appId: "1:174158700154:web:a53a56375700b1e72265c3"
+        };
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+
+        // Enable offline persistence
+        db.enablePersistence().catch(err => console.log('Persistence error:', err));
+
+        let currentUser = null;
+        let familyCode = localStorage.getItem('familyCode') || null;
+        let unsubscribers = [];
+
+        // ==================== AUTHENTICATION ====================
+        function signInWithGoogle() {
+            const provider = new firebase.auth.GoogleAuthProvider();
+            auth.signInWithPopup(provider).catch(err => {
+                console.error('Sign in error:', err);
+                alert('Sign in failed: ' + err.message);
+            });
+        }
+
+        function signOutUser() {
+            // Unsubscribe from all listeners
+            unsubscribers.forEach(unsub => unsub());
+            unsubscribers = [];
+            auth.signOut();
+        }
+
+        function leaveFamilyGroup() {
+            if (confirm('Leave this family group? You can rejoin with the code later.')) {
+                unsubscribers.forEach(unsub => unsub());
+                unsubscribers = [];
+                familyCode = null;
+                localStorage.removeItem('familyCode');
+                showFamilyScreen();
+            }
+        }
+
+        // Auth state listener
+        auth.onAuthStateChanged(user => {
+            currentUser = user;
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('family-screen').style.display = 'none';
+            document.getElementById('main-app').style.display = 'none';
+
+            if (user) {
+                // User signed in - check if they have a family code
+                if (familyCode) {
+                    showMainApp();
+                } else {
+                    showFamilyScreen();
+                }
+            } else {
+                // User signed out
+                document.getElementById('login-screen').style.display = 'block';
+            }
+        });
+
+        function showFamilyScreen() {
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('family-screen').style.display = 'block';
+            document.getElementById('main-app').style.display = 'none';
+        }
+
+        function showMainApp() {
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('family-screen').style.display = 'none';
+            document.getElementById('main-app').style.display = 'block';
+            document.getElementById('user-name').textContent = currentUser.displayName || currentUser.email;
+            document.getElementById('user-photo').src = currentUser.photoURL || 'https://via.placeholder.com/32';
+            document.getElementById('family-code-display').textContent = familyCode;
+
+            // Initialize app with Firestore data
+            initializeWithFirestore();
+        }
+
+        // ==================== FAMILY CODE ====================
+        function generateCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 6; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
+
+        async function createFamilyCode() {
+            const code = generateCode();
+
+            // Create family document in Firestore
+            try {
+                await db.collection('families').doc(code).set({
+                    createdBy: currentUser.uid,
+                    createdAt: new Date().toISOString(),
+                    members: [currentUser.email]
+                });
+
+                familyCode = code;
+                localStorage.setItem('familyCode', code);
+                showMainApp();
+                alert('Your family code is: ' + code + '\n\nShare this code with your son!');
+            } catch (err) {
+                console.error('Create family error:', err);
+                alert('Error creating family: ' + err.message);
+            }
+        }
+
+        async function joinFamilyCode() {
+            const code = document.getElementById('join-code-input').value.trim().toUpperCase();
+            if (!code || code.length < 4) {
+                alert('Please enter a valid family code');
+                return;
+            }
+
+            // Check if family exists
+            try {
+                const doc = await db.collection('families').doc(code).get();
+                if (!doc.exists) {
+                    alert('Family code not found. Please check and try again.');
+                    return;
+                }
+
+                // Add user to family members
+                await db.collection('families').doc(code).update({
+                    members: firebase.firestore.FieldValue.arrayUnion(currentUser.email)
+                });
+
+                familyCode = code;
+                localStorage.setItem('familyCode', code);
+                showMainApp();
+            } catch (err) {
+                console.error('Join family error:', err);
+                alert('Error joining family: ' + err.message);
+            }
+        }
+
+        // ==================== FIRESTORE SYNC ====================
+        function setSyncStatus(status) {
+            const el = document.getElementById('sync-status');
+            el.className = 'sync-status ' + status;
+            el.textContent = status === 'syncing' ? 'Syncing...' : status === 'synced' ? 'Synced' : 'Offline';
+        }
+
+        function getUserDocRef() {
+            if (!currentUser || !familyCode) return null;
+            return db.collection('families').doc(familyCode);
+        }
+
+        async function initializeWithFirestore() {
+            setSyncStatus('syncing');
+
+            const userDoc = getUserDocRef();
+            if (!userDoc) return;
+
+            // Set up real-time listeners for each collection
+            setupRealtimeListeners();
+
+            setSyncStatus('synced');
+        }
+
+        function setupRealtimeListeners() {
+            const userDoc = getUserDocRef();
+            if (!userDoc) return;
+
+            // Clear existing listeners
+            unsubscribers.forEach(unsub => unsub());
+            unsubscribers = [];
+
+            // Listen to events
+            unsubscribers.push(
+                userDoc.collection('events').onSnapshot(snapshot => {
+                    events = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    renderEvents();
+                    updateStats();
+                    generateRecommendations();
+                }, err => console.error('Events listener error:', err))
+            );
+
+            // Listen to assignments
+            unsubscribers.push(
+                userDoc.collection('assignments').onSnapshot(snapshot => {
+                    assignments = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    renderAssignments();
+                    updateStats();
+                    generateRecommendations();
+                }, err => console.error('Assignments listener error:', err))
+            );
+
+            // Listen to todos
+            unsubscribers.push(
+                userDoc.collection('todos').onSnapshot(snapshot => {
+                    todos = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    renderTodos();
+                }, err => console.error('Todos listener error:', err))
+            );
+
+            // Listen to study logs
+            unsubscribers.push(
+                userDoc.collection('studyLogs').onSnapshot(snapshot => {
+                    studyLogs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    updateStats();
+                    renderInsights();
+                }, err => console.error('Study logs listener error:', err))
+            );
+
+            // Listen to performance history
+            unsubscribers.push(
+                userDoc.collection('performanceHistory').onSnapshot(snapshot => {
+                    performanceHistory = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    updateStats();
+                    renderInsights();
+                }, err => console.error('Performance listener error:', err))
+            );
+
+            // Listen to task time logs
+            unsubscribers.push(
+                userDoc.collection('taskTimeLogs').onSnapshot(snapshot => {
+                    taskTimeLogs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                }, err => console.error('Task logs listener error:', err))
+            );
+        }
+
+        // Firestore save functions
+        async function saveToFirestore(collection, data) {
+            const userDoc = getUserDocRef();
+            if (!userDoc) return;
+
+            setSyncStatus('syncing');
+            try {
+                const docId = data.id ? String(data.id) : db.collection('_').doc().id;
+                await userDoc.collection(collection).doc(docId).set(data);
+                setSyncStatus('synced');
+            } catch (err) {
+                console.error('Save error:', err);
+                setSyncStatus('offline');
+            }
+        }
+
+        async function deleteFromFirestore(collection, id) {
+            const userDoc = getUserDocRef();
+            if (!userDoc) return;
+
+            setSyncStatus('syncing');
+            try {
+                await userDoc.collection(collection).doc(String(id)).delete();
+                setSyncStatus('synced');
+            } catch (err) {
+                console.error('Delete error:', err);
+                setSyncStatus('offline');
+            }
+        }
+
+        // ==================== COURSES ====================
+        const COURSES = {
+            'Fundamentals of Neuroscience': { short: 'Neuro', color: '#e74c3c', bg: '#fdecea', light: '#fadbd8', class: 'course-neuro' },
+            'Immunology': { short: 'Immuno', color: '#3498db', bg: '#ebf5fb', light: '#d4e6f1', class: 'course-immuno' },
+            'Conditioning and Learning': { short: 'C&L', color: '#9b59b6', bg: '#f4ecf7', light: '#e8daef', class: 'course-cond' },
+            'Organic Chemistry 2': { short: 'OChem', color: '#e67e22', bg: '#fef5e7', light: '#fdebd0', class: 'course-ochem' },
+            'History of United States': { short: 'History', color: '#27ae60', bg: '#e9f7ef', light: '#d4efdf', class: 'course-history' }
+        };
+
+        function getCourseStyle(courseName) {
+            return COURSES[courseName] || { short: courseName.substring(0,6), color: '#7f8c8d', bg: '#f4f6f6', light: '#e5e8e8', class: 'course-other' };
+        }
+
+        // ==================== DATA ====================
+        // Data is loaded from Firestore via real-time listeners
+        let events = [];
+        let assignments = [];
+        let todos = [];
+        let studyLogs = [];
+        let performanceHistory = [];
+        let taskTimeLogs = [];
+
+        let eventFilter = 'all';
+        let assignmentFilter = 'all';
+        let currentStudyItem = null;
+        let currentCompleteItem = null;
+        let currentTaskItem = null;
+        let extractedItems = [];
+        let activeTimers = {};
+
+        const baseHours = { quiz: 5, midterm: 15, exam: 25, assignment: 4, project: 12 };
+
+        // ==================== INIT ====================
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('event-date').valueAsDate = new Date();
+            document.getElementById('assign-date').valueAsDate = new Date();
+            updateEventHours();
+            updateAssignHours();
+            setupDragDrop();
+            restoreTimers();
+            // Note: renderAll is called by Firestore listeners after auth
+        });
+
+        function renderAll() {
+            renderEvents();
+            renderAssignments();
+            renderTodos();
+            updateStats();
+            generateRecommendations();
+            renderInsights();
+        }
+
+        // ==================== SAVE (Firestore) ====================
+        function saveEvent(event) { saveToFirestore('events', event); }
+        function saveAssignment(assignment) { saveToFirestore('assignments', assignment); }
+        function saveTodo(todo) { saveToFirestore('todos', todo); }
+        function saveStudyLog(log) { saveToFirestore('studyLogs', log); }
+        function savePerformanceRecord(record) { saveToFirestore('performanceHistory', record); }
+        function saveTaskTimeLog(log) { saveToFirestore('taskTimeLogs', log); }
+
+        // Batch save for importing multiple items
+        async function batchSaveEvents(eventsToSave) {
+            for (const event of eventsToSave) { await saveToFirestore('events', event); }
+        }
+        async function batchSaveAssignments(assignmentsToSave) {
+            for (const assignment of assignmentsToSave) { await saveToFirestore('assignments', assignment); }
+        }
+
+        // ==================== ADAPTIVE HOURS ====================
+        function getAdaptiveHours(type, course) {
+            const base = baseHours[type] || 5;
+            const relevant = performanceHistory.filter(p => p.type === type || p.course === course);
+            if (relevant.length === 0) return { hours: base, adjusted: false };
+
+            const avgScore = relevant.reduce((s, p) => s + p.score, 0) / relevant.length;
+            const avgHoursUsed = relevant.reduce((s, p) => s + p.hoursUsed, 0) / relevant.length;
+
+            let mult = avgScore < 60 ? 1.5 : avgScore < 70 ? 1.3 : avgScore < 80 ? 1.1 : avgScore >= 90 ? 0.9 : 1;
+            const suggested = Math.max(base, Math.round(avgHoursUsed * mult));
+            return { hours: suggested, adjusted: true, avgScore: Math.round(avgScore) };
+        }
+
+        function updateEventHours() {
+            const type = document.getElementById('event-type').value;
+            const course = document.getElementById('event-course').value;
+            const adaptive = getAdaptiveHours(type, course);
+            document.getElementById('event-hours').value = adaptive.hours;
+            document.getElementById('event-hours-hint').textContent = adaptive.adjusted ? `(${adaptive.avgScore}% avg)` : '';
+        }
+
+        function updateAssignHours() {
+            const type = document.getElementById('assign-type').value;
+            const course = document.getElementById('assign-course').value;
+            const adaptive = getAdaptiveHours(type, course);
+            document.getElementById('assign-hours').value = adaptive.hours;
+            document.getElementById('assign-hours-hint').textContent = adaptive.adjusted ? `(${adaptive.avgScore}% avg)` : '';
+        }
+
+        // ==================== PRIORITY ====================
+        function calculatePriority(item) {
+            const now = new Date(); now.setHours(0,0,0,0);
+            const dueDate = new Date(item.dueDate || item.date);
+            const daysLeft = Math.ceil((dueDate - now) / (1000*60*60*24));
+            const hoursNeeded = item.estimatedHours || baseHours[item.type] || 5;
+            const hoursLogged = getLoggedHours(item.id);
+            const hoursRemaining = Math.max(0, hoursNeeded - hoursLogged);
+            const progress = hoursNeeded > 0 ? (hoursLogged / hoursNeeded) : 0;
+            const hoursPerDay = daysLeft > 0 ? hoursRemaining / daysLeft : hoursRemaining;
+
+            let score = 0;
+            if (daysLeft <= 0) score += 100;
+            else if (daysLeft <= 1) score += 80;
+            else if (daysLeft <= 3) score += 60;
+            else if (daysLeft <= 7) score += 40;
+            else if (daysLeft <= 14) score += 20;
+
+            const expectedProgress = Math.max(0, 1 - (daysLeft / 30));
+            if (progress < expectedProgress) score += (expectedProgress - progress) * 50;
+            if (hoursPerDay > 4) score += 30;
+            else if (hoursPerDay > 2) score += 15;
+
+            const coursePerf = performanceHistory.filter(p => p.course === item.course);
+            if (coursePerf.length > 0) {
+                const avgScore = coursePerf.reduce((s,p) => s + p.score, 0) / coursePerf.length;
+                if (avgScore < 70) score += 20;
+                else if (avgScore < 80) score += 10;
+            }
+
+            if (item.type === 'exam') score += 15;
+            else if (item.type === 'midterm') score += 10;
+            else if (item.type === 'project') score += 8;
+
+            let priority = score >= 80 ? 'critical' : score >= 50 ? 'high' : score >= 25 ? 'medium' : 'low';
+            return { priority, score, daysLeft, hoursRemaining, hoursPerDay: hoursPerDay.toFixed(1), progress: Math.min(100, Math.round(progress * 100)) };
+        }
+
+        function getLoggedHours(itemId) {
+            return studyLogs.filter(l => l.itemId === itemId).reduce((s, l) => s + l.hours, 0);
+        }
+
+        function updateAllPriorities() {
+            events.forEach(e => { if (!e.completed) { const c = calculatePriority(e); e.calculatedPriority = c.priority; e.priorityScore = c.score; saveEvent(e); }});
+            assignments.forEach(a => { if (!a.completed) { const c = calculatePriority(a); a.calculatedPriority = c.priority; a.priorityScore = c.score; saveAssignment(a); }});
+        }
+
+        // ==================== EVENTS ====================
+        function addEvent() {
+            const name = document.getElementById('event-name').value.trim();
+            const type = document.getElementById('event-type').value;
+            const course = document.getElementById('event-course').value;
+            const date = document.getElementById('event-date').value;
+            const hours = parseFloat(document.getElementById('event-hours').value) || baseHours[type];
+            if (!name || !date) return;
+
+            const event = { id: Date.now().toString(), name, type, course, date, estimatedHours: hours, completed: false, createdAt: new Date().toISOString() };
+            const calc = calculatePriority(event);
+            event.calculatedPriority = calc.priority;
+            event.priorityScore = calc.score;
+            saveEvent(event);
+            document.getElementById('event-name').value = '';
+            updateEventHours();
+        }
+
+        function filterEvents(filter, btn) {
+            eventFilter = filter;
+            btn.closest('.course-tabs').querySelectorAll('.course-tab').forEach(t => t.classList.remove('active'));
+            btn.classList.add('active');
+            renderEvents();
+        }
+
+        function renderEvents() {
+            const list = document.getElementById('events-list');
+            let filtered = eventFilter === 'all' ? [...events] : events.filter(e => e.course === eventFilter);
+            filtered.sort((a, b) => (b.priorityScore || 0) - (a.priorityScore || 0));
+            if (filtered.length === 0) { list.innerHTML = '<div class="empty-state"><div class="icon">&#128218;</div><p>No events</p></div>'; return; }
+            list.innerHTML = filtered.map(e => renderItem(e, 'event')).join('');
+        }
+
+        function deleteEvent(id) {
+            deleteFromFirestore('events', id);
+            // Also delete related study logs
+            studyLogs.filter(l => l.itemId === id).forEach(log => {
+                deleteFromFirestore('studyLogs', log.id);
+            });
+        }
+
+        // ==================== ASSIGNMENTS ====================
+        function addAssignment() {
+            const name = document.getElementById('assign-name').value.trim();
+            const type = document.getElementById('assign-type').value;
+            const course = document.getElementById('assign-course').value;
+            const dueDate = document.getElementById('assign-date').value;
+            const hours = parseFloat(document.getElementById('assign-hours').value) || baseHours[type];
+            if (!name || !dueDate) return;
+
+            const assignment = { id: Date.now().toString(), name, type, course, dueDate, estimatedHours: hours, completed: false, createdAt: new Date().toISOString() };
+            const calc = calculatePriority(assignment);
+            assignment.calculatedPriority = calc.priority;
+            assignment.priorityScore = calc.score;
+            saveAssignment(assignment);
+            document.getElementById('assign-name').value = '';
+            updateAssignHours();
+        }
+
+        function filterAssignments(filter, btn) {
+            assignmentFilter = filter;
+            btn.closest('.course-tabs').querySelectorAll('.course-tab').forEach(t => t.classList.remove('active'));
+            btn.classList.add('active');
+            renderAssignments();
+        }
+
+        function renderAssignments() {
+            const list = document.getElementById('assignments-list');
+            let filtered = assignmentFilter === 'all' ? [...assignments] : assignments.filter(a => a.course === assignmentFilter);
+            filtered.sort((a, b) => (b.priorityScore || 0) - (a.priorityScore || 0));
+            if (filtered.length === 0) { list.innerHTML = '<div class="empty-state"><div class="icon">&#128221;</div><p>No assignments</p></div>'; return; }
+            list.innerHTML = filtered.map(a => renderItem(a, 'assignment')).join('');
+        }
+
+        function deleteAssignment(id) {
+            deleteFromFirestore('assignments', id);
+            // Also delete related study logs
+            studyLogs.filter(l => l.itemId === id).forEach(log => {
+                deleteFromFirestore('studyLogs', log.id);
+            });
+        }
+
+        // ==================== RENDER ITEM ====================
+        function renderItem(item, category) {
+            const calc = calculatePriority(item);
+            const hoursLogged = getLoggedHours(item.id);
+            const isEvent = category === 'event';
+            const dateField = isEvent ? item.date : item.dueDate;
+            const dueText = formatDueDate(dateField, calc.daysLeft);
+            const dueClass = calc.daysLeft <= 1 ? 'due-urgent' : calc.daysLeft <= 3 ? 'due-soon' : '';
+            const cs = getCourseStyle(item.course);
+
+            let scoreBadge = '';
+            if (item.completed && item.score !== undefined) {
+                const grade = item.score >= 90 ? 'A' : item.score >= 80 ? 'B' : item.score >= 70 ? 'C' : item.score >= 60 ? 'D' : 'F';
+                const scoreClass = item.score >= 90 ? 'score-a' : item.score >= 80 ? 'score-b' : item.score >= 70 ? 'score-c' : item.score >= 60 ? 'score-d' : 'score-f';
+                scoreBadge = `<span class="score-badge ${scoreClass}">${item.score}%</span>`;
+            }
+
+            return `
+                <li class="list-item ${item.completed ? 'completed' : ''}" style="--course-color:${cs.color};--course-bg:${cs.bg};">
+                    <div class="item-header">
+                        <span class="item-title">${escapeHtml(item.name)}</span>
+                        <span class="item-type type-${item.type}">${item.type.toUpperCase()}</span>
+                        <span class="course-badge" style="background:${cs.color};">${cs.short}</span>
+                        ${!item.completed ? `<span class="priority-badge ${calc.priority}">${calc.priority.toUpperCase()}</span>` : scoreBadge}
+                    </div>
+                    <div class="item-meta">
+                        <span class="${dueClass}">${dueText}</span>
+                        ${item.completed ? `<span>${hoursLogged.toFixed(1)}h spent</span>` : ''}
+                    </div>
+                    ${!item.completed ? `
+                        <div class="progress-container">
+                            <div class="progress-label">
+                                <span>${hoursLogged.toFixed(1)}h / ${item.estimatedHours}h</span>
+                                <span>${calc.hoursPerDay}h/day</span>
+                            </div>
+                            <div class="progress-bar"><div class="progress-fill" style="width:${calc.progress}%;background:${cs.color};"></div></div>
+                        </div>
+                    ` : ''}
+                    <div class="item-actions">
+                        ${!item.completed ? `
+                            <button class="btn btn-success btn-small" onclick="openStudyModal('${category}', ${item.id})">Log</button>
+                            <button class="btn btn-primary btn-small" onclick="openCompleteModal('${category}', ${item.id})">Done</button>
+                        ` : `<button class="btn btn-secondary btn-small" onclick="undoComplete('${category}', ${item.id})">Undo</button>`}
+                        <button class="btn btn-danger btn-small" onclick="delete${isEvent ? 'Event' : 'Assignment'}(${item.id})">X</button>
+                    </div>
+                </li>
+            `;
+        }
+
+        // ==================== STUDY MODAL ====================
+        function openStudyModal(category, id) {
+            const item = category === 'event' ? events.find(e => e.id === id) : assignments.find(a => a.id === id);
+            if (!item) return;
+            currentStudyItem = { category, id, item };
+            const hoursLogged = getLoggedHours(id);
+            const cs = getCourseStyle(item.course);
+            const itemLogs = studyLogs.filter(l => l.itemId === id).reverse().slice(0, 5);
+
+            document.getElementById('study-item-info').innerHTML = `<h4 style="color:${cs.color};">${escapeHtml(item.name)}</h4><p style="color:#666;margin:6px 0;font-size:0.9rem;">${cs.short} | ${hoursLogged.toFixed(1)} of ${item.estimatedHours}h</p>`;
+            document.getElementById('study-history').innerHTML = itemLogs.length > 0 ? `<h4 style="font-size:0.8rem;margin-bottom:6px;">Recent</h4>${itemLogs.map(l => `<div class="study-entry"><span>${new Date(l.date).toLocaleDateString()} - ${l.hours}h</span><span style="color:#666;">${l.notes || ''}</span></div>`).join('')}` : '';
+            document.getElementById('study-modal').classList.add('active');
+        }
+
+        function closeStudyModal() {
+            document.getElementById('study-modal').classList.remove('active');
+            currentStudyItem = null;
+            document.getElementById('study-hours').value = 1;
+            document.getElementById('study-notes').value = '';
+        }
+
+        function logStudyTime() {
+            if (!currentStudyItem) return;
+            const hours = parseFloat(document.getElementById('study-hours').value) || 0;
+            const notes = document.getElementById('study-notes').value.trim();
+            if (hours <= 0) return;
+
+            const log = { id: Date.now().toString(), itemId: currentStudyItem.id, category: currentStudyItem.category, hours, notes, date: new Date().toISOString() };
+            saveStudyLog(log);
+            closeStudyModal();
+        }
+
+        // ==================== COMPLETE MODAL ====================
+        function openCompleteModal(category, id) {
+            const item = category === 'event' ? events.find(e => e.id === id) : assignments.find(a => a.id === id);
+            if (!item) return;
+            currentCompleteItem = { category, id, item };
+            const hoursLogged = getLoggedHours(id);
+            const cs = getCourseStyle(item.course);
+
+            document.getElementById('complete-item-info').innerHTML = `
+                <h4 style="color:${cs.color};">${escapeHtml(item.name)}</h4>
+                <p style="color:#666;margin:6px 0;font-size:0.9rem;">${cs.short} | ${item.type.toUpperCase()} | ${hoursLogged.toFixed(1)}h spent</p>
+            `;
+            document.getElementById('complete-score').value = '';
+            document.getElementById('complete-notes').value = '';
+            document.getElementById('grade-preview').textContent = 'Enter score';
+            document.getElementById('complete-modal').classList.add('active');
+        }
+
+        function closeCompleteModal() {
+            document.getElementById('complete-modal').classList.remove('active');
+            currentCompleteItem = null;
+        }
+
+        function updateGradePreview() {
+            const score = parseInt(document.getElementById('complete-score').value);
+            const preview = document.getElementById('grade-preview');
+            if (isNaN(score)) { preview.textContent = 'Enter score'; return; }
+            const grade = score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : score >= 60 ? 'D' : 'F';
+            const color = score >= 90 ? '#00b894' : score >= 80 ? '#00cec9' : score >= 70 ? '#fdcb6e' : score >= 60 ? '#e17055' : '#d63031';
+            preview.innerHTML = `<span style="color:${color};font-weight:600;">${grade}</span>`;
+        }
+
+        function completeWithScore() {
+            if (!currentCompleteItem) return;
+            const score = parseInt(document.getElementById('complete-score').value);
+            const notes = document.getElementById('complete-notes').value.trim();
+
+            if (isNaN(score) || score < 0 || score > 100) { alert('Enter valid score (0-100)'); return; }
+
+            const item = currentCompleteItem.category === 'event' ? events.find(e => e.id === currentCompleteItem.id) : assignments.find(a => a.id === currentCompleteItem.id);
+            if (!item) return;
+
+            item.completed = true;
+            item.score = score;
+            item.completedAt = new Date().toISOString();
+            item.completionNotes = notes;
+
+            const perfRecord = {
+                id: Date.now().toString(), itemId: item.id, name: item.name, type: item.type, course: item.course,
+                score: score, hoursUsed: getLoggedHours(item.id), estimatedHours: item.estimatedHours, date: new Date().toISOString()
+            };
+
+            if (currentCompleteItem.category === 'event') saveEvent(item); else saveAssignment(item);
+            savePerformanceRecord(perfRecord);
+            closeCompleteModal();
+        }
+
+        function completeWithoutScore() {
+            if (!currentCompleteItem) return;
+            const item = currentCompleteItem.category === 'event' ? events.find(e => e.id === currentCompleteItem.id) : assignments.find(a => a.id === currentCompleteItem.id);
+            if (!item) return;
+
+            item.completed = true;
+            item.completedAt = new Date().toISOString();
+
+            if (currentCompleteItem.category === 'event') saveEvent(item); else saveAssignment(item);
+            closeCompleteModal();
+        }
+
+        function undoComplete(category, id) {
+            const item = category === 'event' ? events.find(e => e.id === id) : assignments.find(a => a.id === id);
+            if (!item) return;
+            item.completed = false;
+            delete item.score;
+            delete item.completedAt;
+
+            // Delete performance record
+            const perfRecord = performanceHistory.find(p => p.itemId === id);
+            if (perfRecord) deleteFromFirestore('performanceHistory', perfRecord.id);
+
+            if (category === 'event') saveEvent(item); else saveAssignment(item);
+        }
+
+        // ==================== TODOS ====================
+        function addTodo() {
+            const input = document.getElementById('todo-input');
+            const text = input.value.trim();
+            if (!text) return;
+            const todo = { id: Date.now().toString(), text, completed: false, timeSpent: 0, createdAt: new Date().toISOString() };
+            saveTodo(todo);
+            input.value = '';
+        }
+
+        function toggleTodo(id) {
+            const todo = todos.find(t => t.id === id);
+            if (todo) {
+                todo.completed = !todo.completed;
+                if (activeTimers[id]) stopTimer(id);
+                saveTodo(todo);
+            }
+        }
+
+        function deleteTodo(id) {
+            if (activeTimers[id]) stopTimer(id);
+            deleteFromFirestore('todos', id);
+            // Also delete related task time logs
+            taskTimeLogs.filter(l => l.taskId === id).forEach(log => {
+                deleteFromFirestore('taskTimeLogs', log.id);
+            });
+        }
+
+        function toggleTimer(id) { if (activeTimers[id]) stopTimer(id); else startTimer(id); renderTodos(); }
+
+        function startTimer(id) { activeTimers[id] = { startTime: Date.now() }; localStorage.setItem('activeTimers', JSON.stringify(activeTimers)); }
+
+        function stopTimer(id) {
+            if (!activeTimers[id]) return;
+            const elapsed = Math.round((Date.now() - activeTimers[id].startTime) / 60000);
+            if (elapsed > 0) {
+                const todo = todos.find(t => t.id === id);
+                if (todo) {
+                    todo.timeSpent = (todo.timeSpent || 0) + elapsed;
+                    saveTodo(todo);
+                    const log = { id: Date.now().toString(), taskId: id, minutes: elapsed, date: new Date().toISOString() };
+                    saveTaskTimeLog(log);
+                }
+            }
+            delete activeTimers[id];
+            localStorage.setItem('activeTimers', JSON.stringify(activeTimers));
+        }
+
+        function restoreTimers() { const saved = localStorage.getItem('activeTimers'); if (saved) activeTimers = JSON.parse(saved); }
+
+        function openTaskModal(id) {
+            const todo = todos.find(t => t.id === id);
+            if (!todo) return;
+            currentTaskItem = id;
+            const logs = taskTimeLogs.filter(l => l.taskId === id).reverse().slice(0, 5);
+            document.getElementById('task-info').innerHTML = `<h4>${escapeHtml(todo.text)}</h4><p style="color:#666;margin:6px 0;font-size:0.9rem;">Total: ${todo.timeSpent || 0} min</p>`;
+            document.getElementById('task-history').innerHTML = logs.length > 0 ? `<h4 style="font-size:0.8rem;margin-bottom:6px;">Log</h4>${logs.map(l => `<div class="study-entry"><span>${new Date(l.date).toLocaleDateString()}</span><span>${l.minutes}m</span></div>`).join('')}` : '';
+            document.getElementById('task-modal').classList.add('active');
+        }
+
+        function closeTaskModal() { document.getElementById('task-modal').classList.remove('active'); currentTaskItem = null; }
+
+        function logTaskTime() {
+            if (!currentTaskItem) return;
+            const minutes = parseInt(document.getElementById('task-minutes').value) || 0;
+            if (minutes <= 0) return;
+            const todo = todos.find(t => t.id === currentTaskItem);
+            if (todo) {
+                todo.timeSpent = (todo.timeSpent || 0) + minutes;
+                saveTodo(todo);
+                const log = { id: Date.now().toString(), taskId: currentTaskItem, minutes, date: new Date().toISOString() };
+                saveTaskTimeLog(log);
+            }
+            closeTaskModal();
+        }
+
+        function renderTodos() {
+            const list = document.getElementById('todo-list');
+            if (todos.length === 0) { list.innerHTML = '<div class="empty-state" style="padding:12px;"><p>No tasks</p></div>'; return; }
+
+            list.innerHTML = todos.map(t => {
+                const isActive = !!activeTimers[t.id];
+                const elapsed = isActive ? Math.round((Date.now() - activeTimers[t.id].startTime) / 60000) : 0;
+                const totalTime = (t.timeSpent || 0) + elapsed;
+
+                return `
+                    <div class="todo-item ${t.completed ? 'completed' : ''}">
+                        <input type="checkbox" ${t.completed ? 'checked' : ''} onchange="toggleTodo(${t.id})">
+                        <span class="todo-text">${escapeHtml(t.text)}</span>
+                        ${totalTime > 0 ? `<span class="todo-time">${totalTime}m</span>` : ''}
+                        ${!t.completed ? `
+                            <button class="timer-btn ${isActive ? 'active' : ''}" onclick="toggleTimer(${t.id})">${isActive ? 'Stop' : 'Start'}</button>
+                            <button class="btn btn-secondary btn-small" onclick="openTaskModal(${t.id})" style="margin-left:3px;">+</button>
+                        ` : ''}
+                        <button class="btn btn-danger btn-small" onclick="deleteTodo(${t.id})" style="margin-left:3px;">X</button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        setInterval(() => { if (Object.keys(activeTimers).length > 0) renderTodos(); }, 60000);
+
+        // ==================== STATS ====================
+        function updateStats() {
+            const now = new Date(); now.setHours(0,0,0,0);
+            const weekFromNow = new Date(now); weekFromNow.setDate(weekFromNow.getDate() + 7);
+
+            const urgent = events.filter(e => !e.completed && ['critical','high'].includes(e.calculatedPriority)).length +
+                          assignments.filter(a => !a.completed && ['critical','high'].includes(a.calculatedPriority)).length;
+
+            const thisWeek = events.filter(e => { if (e.completed) return false; const d = new Date(e.date); return d >= now && d <= weekFromNow; }).length +
+                            assignments.filter(a => { if (a.completed) return false; const d = new Date(a.dueDate); return d >= now && d <= weekFromNow; }).length;
+
+            const todayStart = new Date(); todayStart.setHours(0,0,0,0);
+            const hoursToday = studyLogs.filter(l => new Date(l.date) >= todayStart).reduce((s, l) => s + l.hours, 0);
+
+            const hoursNeeded = events.filter(e => !e.completed).reduce((s, e) => s + Math.max(0, e.estimatedHours - getLoggedHours(e.id)), 0) +
+                               assignments.filter(a => !a.completed).reduce((s, a) => s + Math.max(0, a.estimatedHours - getLoggedHours(a.id)), 0);
+
+            const avgScore = performanceHistory.length > 0 ? Math.round(performanceHistory.reduce((s, p) => s + p.score, 0) / performanceHistory.length) : null;
+
+            document.getElementById('stat-urgent').textContent = urgent;
+            document.getElementById('stat-urgent').className = 'stat-number' + (urgent > 3 ? ' danger' : urgent > 0 ? ' warning' : '');
+            document.getElementById('stat-upcoming').textContent = thisWeek;
+            document.getElementById('stat-hours-today').textContent = hoursToday.toFixed(1) + 'h';
+            document.getElementById('stat-avg-score').textContent = avgScore !== null ? avgScore + '%' : '-';
+            document.getElementById('stat-avg-score').className = 'stat-number' + (avgScore !== null ? (avgScore >= 80 ? ' success' : avgScore >= 70 ? '' : ' warning') : '');
+            document.getElementById('stat-hours-needed').textContent = Math.round(hoursNeeded) + 'h';
+        }
+
+        // ==================== RECOMMENDATIONS ====================
+        function generateRecommendations() {
+            const allItems = [
+                ...events.filter(e => !e.completed).map(e => ({ ...e, category: 'event' })),
+                ...assignments.filter(a => !a.completed).map(a => ({ ...a, category: 'assignment' }))
+            ].sort((a, b) => (b.priorityScore || 0) - (a.priorityScore || 0)).slice(0, 5);
+
+            const recList = document.getElementById('recommendation-list');
+            if (allItems.length === 0) { recList.innerHTML = '<p style="opacity:0.8;">Add items to see your study plan</p>'; return; }
+
+            recList.innerHTML = allItems.map(item => {
+                const calc = calculatePriority(item);
+                const cs = getCourseStyle(item.course);
+                const coursePerf = performanceHistory.filter(p => p.course === item.course);
+                const needsExtra = coursePerf.length > 0 && coursePerf.reduce((s,p) => s + p.score, 0) / coursePerf.length < 75;
+
+                return `
+                    <div class="recommendation-item" style="background:rgba(255,255,255,0.1);">
+                        <span class="rec-title"><span class="rec-course-dot" style="background:${cs.color};"></span>${escapeHtml(item.name)}</span>
+                        <span>
+                            <span class="rec-time">${calc.hoursPerDay}h/day</span>
+                            ${needsExtra ? '<span class="rec-adjusted">+boost</span>' : ''}
+                        </span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ==================== INSIGHTS ====================
+        function renderInsights() {
+            const section = document.getElementById('insights-section');
+
+            // Always show course performance
+            let courseHtml = '';
+            Object.entries(COURSES).forEach(([courseName, cs]) => {
+                const coursePerf = performanceHistory.filter(p => p.course === courseName);
+                const courseHours = studyLogs.filter(l => {
+                    const item = [...events, ...assignments].find(i => i.id === l.itemId);
+                    return item && item.course === courseName;
+                }).reduce((s, l) => s + l.hours, 0);
+
+                const avgScore = coursePerf.length > 0 ? Math.round(coursePerf.reduce((s,p) => s + p.score, 0) / coursePerf.length) : null;
+                const scoreColor = avgScore !== null ? (avgScore >= 80 ? '#00b894' : avgScore >= 70 ? '#fdcb6e' : '#e17055') : '#999';
+
+                courseHtml += `
+                    <div class="course-row" style="--course-color:${cs.color};--course-bg:${cs.bg};">
+                        <span class="course-name" style="color:${cs.color};">${cs.short}</span>
+                        <div class="course-stats">
+                            <span style="color:${scoreColor};font-weight:600;">${avgScore !== null ? avgScore + '%' : '-'}</span>
+                            <span>${courseHours.toFixed(1)}h</span>
+                        </div>
+                    </div>
+                `;
+            });
+
+            const totalHours = studyLogs.reduce((s, l) => s + l.hours, 0);
+            const taskMinutes = todos.reduce((s, t) => s + (t.timeSpent || 0), 0);
+
+            section.innerHTML = `
+                <div class="insights-grid">
+                    <div class="insight-card">
+                        <h4>Total Study</h4>
+                        <div class="insight-value">${totalHours.toFixed(1)}h</div>
+                        <div class="insight-detail">+${taskMinutes}m tasks</div>
+                    </div>
+                    <div class="insight-card">
+                        <h4>Items Graded</h4>
+                        <div class="insight-value">${performanceHistory.length}</div>
+                        <div class="insight-detail">${events.filter(e=>e.completed).length + assignments.filter(a=>a.completed).length} completed</div>
+                    </div>
+                </div>
+                <div class="course-performance">${courseHtml}</div>
+            `;
+        }
+
+        // ==================== ICS IMPORT ====================
+        const defaultCourseMappings = {
+            'PCB4843': 'Fundamentals of Neuroscience',
+            'PCB4233': 'Immunology',
+            'EXP3422C': 'Conditioning and Learning',
+            'CHM2211': 'Organic Chemistry 2',
+            'AMH2020': 'History of United States'
+        };
+
+        function openIcsModal() {
+            document.getElementById('ics-modal').classList.add('active');
+            // Restore saved URL or use default
+            const savedUrl = localStorage.getItem('canvasIcsUrl') || '';
+            document.getElementById('ics-url').value = savedUrl;
+            // Pre-populate with default mappings
+            const container = document.getElementById('course-mapping');
+            container.innerHTML = '';
+            Object.entries(defaultCourseMappings).forEach(([code, course]) => {
+                addCourseMapping(code, course);
+            });
+        }
+
+        // Quick import from pre-fetched Canvas data
+        async function importCanvasData() {
+            const canvasItems = [
+                { title: 'HW 1', type: 'assignment', course: 'Conditioning and Learning', date: '2026-01-13' },
+                { title: '3-2-1 Response', type: 'assignment', course: 'History of United States', date: '2026-01-16' },
+                { title: 'Quiz 1', type: 'quiz', course: 'Immunology', date: '2026-01-16' },
+                { title: 'HW 2', type: 'assignment', course: 'Conditioning and Learning', date: '2026-01-18' },
+                { title: 'Quiz: Introduction Information and Habituation', type: 'quiz', course: 'Conditioning and Learning', date: '2026-01-22' },
+                { title: 'HW1: Scientific Writing and Graphing', type: 'assignment', course: 'Conditioning and Learning', date: '2026-01-22' },
+                { title: 'Quiz 1', type: 'quiz', course: 'History of United States', date: '2026-01-23' },
+                { title: 'Quiz: Shaping', type: 'quiz', course: 'Conditioning and Learning', date: '2026-01-29' },
+                { title: 'HW2: Habituation', type: 'assignment', course: 'Conditioning and Learning', date: '2026-01-29' },
+                { title: '3-2-1 Response', type: 'assignment', course: 'History of United States', date: '2026-01-30' },
+                { title: 'Quiz: Conditioning and Extinction', type: 'quiz', course: 'Conditioning and Learning', date: '2026-02-05' },
+                { title: 'HW3: Shaping', type: 'assignment', course: 'Conditioning and Learning', date: '2026-02-05' },
+                { title: 'Quiz 2', type: 'quiz', course: 'History of United States', date: '2026-02-06' },
+                { title: 'Quiz: Classical Conditioning', type: 'quiz', course: 'Conditioning and Learning', date: '2026-02-12' },
+                { title: 'LJ1: Conditioning and Extinction Lab Journal', type: 'assignment', course: 'Conditioning and Learning', date: '2026-02-12' },
+                { title: '3-2-1 Response', type: 'assignment', course: 'History of United States', date: '2026-02-13' },
+                { title: 'HW4: Classical Conditioning', type: 'assignment', course: 'Conditioning and Learning', date: '2026-02-19' },
+                { title: 'Midterm Exam', type: 'midterm', course: 'History of United States', date: '2026-02-20' },
+                { title: 'Quiz: Stimulus Discrimination', type: 'quiz', course: 'Conditioning and Learning', date: '2026-02-26' },
+                { title: 'LJ1-R: Conditioning and Extinction Journal Revision', type: 'assignment', course: 'Conditioning and Learning', date: '2026-02-26' },
+                { title: '3-2-1 Response', type: 'assignment', course: 'History of United States', date: '2026-02-27' },
+                { title: 'Quiz: Stimulus-Response Chaining', type: 'quiz', course: 'Conditioning and Learning', date: '2026-03-05' },
+                { title: 'HW5: Stimulus Discrimination', type: 'assignment', course: 'Conditioning and Learning', date: '2026-03-05' },
+                { title: 'Quiz 3', type: 'quiz', course: 'History of United States', date: '2026-03-06' },
+                { title: 'Quiz: Fixed Ratio Schedule', type: 'quiz', course: 'Conditioning and Learning', date: '2026-03-12' },
+                { title: 'LJ2: Stimulus-Response Chaining Lab Journal', type: 'assignment', course: 'Conditioning and Learning', date: '2026-03-12' },
+                { title: '3-2-1 Response', type: 'assignment', course: 'History of United States', date: '2026-03-13' },
+                { title: 'Quiz: Variable Ratio Schedule', type: 'quiz', course: 'Conditioning and Learning', date: '2026-03-26' },
+                { title: 'LJ3: Fixed Ratio Schedule Lab Journal', type: 'assignment', course: 'Conditioning and Learning', date: '2026-03-26' },
+                { title: '3-2-1 Response', type: 'assignment', course: 'History of United States', date: '2026-03-27' },
+                { title: 'Quiz: Fixed Interval Schedule', type: 'quiz', course: 'Conditioning and Learning', date: '2026-04-02' },
+                { title: 'HW6: Variable Ratio Schedule', type: 'assignment', course: 'Conditioning and Learning', date: '2026-04-02' },
+                { title: 'Writing Assignment', type: 'assignment', course: 'Immunology', date: '2026-04-02' },
+                { title: 'Quiz 4', type: 'quiz', course: 'History of United States', date: '2026-04-10' },
+                { title: 'Comprehensive Assessment', type: 'exam', course: 'Conditioning and Learning', date: '2026-04-16' },
+                { title: 'Final Exam', type: 'exam', course: 'History of United States', date: '2026-05-01' }
+            ];
+
+            extractedItems = canvasItems.map(item => ({
+                ...item,
+                id: Date.now() + Math.random(),
+                selected: true
+            }));
+
+            document.getElementById('extraction-modal').classList.add('active');
+            renderExtractedItems();
+        }
+
+        function closeIcsModal() {
+            document.getElementById('ics-modal').classList.remove('active');
+        }
+
+        function addCourseMapping(code = '', selectedCourse = '') {
+            const container = document.getElementById('course-mapping');
+            const div = document.createElement('div');
+            div.style.cssText = 'display:flex;gap:6px;margin-bottom:4px;align-items:center;';
+            div.innerHTML = `
+                <input type="text" class="course-code" placeholder="CODE" value="${code}" style="width:100px;padding:4px 6px;font-size:0.8rem;">
+                <span>→</span>
+                <select class="course-map" style="flex:1;padding:4px;font-size:0.8rem;">
+                    ${Object.entries(COURSES).map(([name, cs]) =>
+                        `<option value="${name}" ${name === selectedCourse ? 'selected' : ''}>${cs.short}</option>`
+                    ).join('')}
+                </select>
+                <button class="btn btn-danger btn-small" onclick="this.parentElement.remove()">X</button>
+            `;
+            container.appendChild(div);
+        }
+
+        async function fetchIcsCalendar() {
+            const url = document.getElementById('ics-url').value.trim();
+            if (!url) { alert('Enter a Canvas calendar URL'); return; }
+
+            // Save URL for next time
+            localStorage.setItem('canvasIcsUrl', url);
+
+            // Build course mapping
+            const mappings = {};
+            document.querySelectorAll('#course-mapping > div').forEach(row => {
+                const code = row.querySelector('.course-code').value.trim().toUpperCase();
+                const course = row.querySelector('.course-map').value;
+                if (code) mappings[code] = course;
+            });
+
+            closeIcsModal();
+            const modal = document.getElementById('extraction-modal');
+            const body = document.getElementById('extraction-body');
+            modal.classList.add('active');
+            body.innerHTML = '<div class="loading"><div class="spinner"></div><p>Fetching calendar...</p></div>';
+
+            try {
+                // Use a CORS proxy for the ICS fetch
+                const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`;
+                const response = await fetch(proxyUrl);
+                if (!response.ok) throw new Error('Failed to fetch');
+                const icsText = await response.text();
+
+                extractedItems = parseIcsEvents(icsText, mappings);
+                lastExtractedText = icsText;
+                renderExtractedItems();
+            } catch (err) {
+                console.error('ICS fetch error:', err);
+                body.innerHTML = `
+                    <div style="text-align:center;padding:20px;">
+                        <p style="color:#d63031;margin-bottom:15px;">Could not fetch calendar directly.</p>
+                        <p style="font-size:0.85rem;color:#666;margin-bottom:15px;">Due to browser security, you may need to paste the ICS content manually:</p>
+                        <ol style="text-align:left;font-size:0.8rem;color:#666;margin-bottom:15px;">
+                            <li>Open the ICS URL in a new tab</li>
+                            <li>Select all (Ctrl+A) and copy (Ctrl+C)</li>
+                            <li>Paste below and click "Parse ICS"</li>
+                        </ol>
+                        <textarea id="manual-ics-text" rows="8" style="width:100%;padding:10px;border:2px solid #e0e0e0;border-radius:8px;font-size:0.75rem;font-family:monospace;" placeholder="Paste ICS content here..."></textarea>
+                        <button class="btn btn-primary" style="margin-top:10px;" onclick="parseManualIcs()">Parse ICS</button>
+                    </div>
+                `;
+                // Store mappings for manual parse
+                window.icsMappings = mappings;
+            }
+        }
+
+        function parseManualIcs() {
+            const text = document.getElementById('manual-ics-text').value;
+            if (!text.trim()) { alert('Paste ICS content first'); return; }
+            extractedItems = parseIcsEvents(text, window.icsMappings || {});
+            lastExtractedText = text;
+            renderExtractedItems();
+        }
+
+        function parseIcsEvents(icsText, mappings) {
+            const items = [];
+            const eventBlocks = icsText.split('BEGIN:VEVENT');
+
+            eventBlocks.slice(1).forEach(block => {
+                const endIdx = block.indexOf('END:VEVENT');
+                if (endIdx === -1) return;
+                const eventText = block.substring(0, endIdx);
+
+                // Extract fields
+                const summary = (eventText.match(/SUMMARY:(.+?)(?:\r?\n|$)/)?.[1] || '').trim();
+                const dtstart = eventText.match(/DTSTART(?:;[^:]*)?:(\d{8}(?:T\d{6}Z?)?)/)?.[1] || '';
+                const description = (eventText.match(/DESCRIPTION:(.+?)(?:\r?\n[A-Z]|$)/s)?.[1] || '').replace(/\\n/g, ' ').trim();
+
+                if (!summary || !dtstart) return;
+
+                // Parse date
+                const year = parseInt(dtstart.substring(0, 4));
+                const month = parseInt(dtstart.substring(4, 6)) - 1;
+                const day = parseInt(dtstart.substring(6, 8));
+                const date = formatDateInput(new Date(year, month, day));
+
+                // Skip past events
+                if (new Date(date) < new Date(new Date().setHours(0,0,0,0))) return;
+
+                // Detect course from summary (e.g., "[PCB4843-0001.sp26]")
+                let course = Object.keys(COURSES)[0];
+                const courseMatch = summary.match(/\[([A-Z]{2,4}\d{4}[A-Z]?)/i);
+                if (courseMatch) {
+                    const code = courseMatch[1].toUpperCase();
+                    for (const [mapCode, mapCourse] of Object.entries(mappings)) {
+                        if (code.startsWith(mapCode.toUpperCase())) {
+                            course = mapCourse;
+                            break;
+                        }
+                    }
+                }
+
+                // Detect type
+                let type = 'assignment';
+                const lowerSummary = summary.toLowerCase();
+                if (/\b(final\s*exam|final)\b/.test(lowerSummary)) type = 'exam';
+                else if (/\b(midterm|mid-term)\b/.test(lowerSummary)) type = 'midterm';
+                else if (/\bquiz\b/.test(lowerSummary)) type = 'quiz';
+                else if (/\b(project|presentation)\b/.test(lowerSummary)) type = 'project';
+
+                // Clean title - remove course code brackets
+                let title = summary.replace(/\s*\[[^\]]+\]\s*/g, ' ').trim();
+                title = title.replace(/^\d+:\s*/, ''); // Remove leading numbers like "1: HW 1"
+
+                // Skip attendance/survey items
+                if (/\b(attendance|survey|extra credit)\b/i.test(lowerSummary) && type === 'assignment') {
+                    return;
+                }
+
+                items.push({
+                    id: Date.now() + Math.random(),
+                    title: title || type.charAt(0).toUpperCase() + type.slice(1),
+                    type,
+                    course,
+                    date,
+                    selected: true
+                });
+            });
+
+            // Remove duplicates and sort
+            const unique = [];
+            items.forEach(item => {
+                if (!unique.some(u => u.title === item.title && u.date === item.date)) unique.push(item);
+            });
+            return unique.sort((a, b) => new Date(a.date) - new Date(b.date));
+        }
+
+        // ==================== PDF ====================
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        function setupDragDrop() {
+            const area = document.querySelector('.upload-area');
+            area.addEventListener('dragover', e => { e.preventDefault(); area.style.background = '#e0e5ff'; });
+            area.addEventListener('dragleave', () => { area.style.background = '#f8f9ff'; });
+            area.addEventListener('drop', e => {
+                e.preventDefault();
+                area.style.background = '#f8f9ff';
+                const files = Array.from(e.dataTransfer.files).filter(f => f.type === 'application/pdf');
+                if (files.length > 0) processMultiplePDFs(files);
+            });
+        }
+
+        function handleFileSelect(e) {
+            const files = Array.from(e.target.files).filter(f => f.type === 'application/pdf');
+            if (files.length > 0) processMultiplePDFs(files);
+        }
+
+        async function processMultiplePDFs(files) {
+            const modal = document.getElementById('extraction-modal');
+            const body = document.getElementById('extraction-body');
+            modal.classList.add('active');
+            body.innerHTML = `<div class="loading"><div class="spinner"></div><p>Processing ${files.length} file(s)...</p></div>`;
+
+            extractedItems = [];
+            lastExtractedText = '';
+            for (const file of files) {
+                try {
+                    const ab = await file.arrayBuffer();
+                    const pdf = await pdfjsLib.getDocument({ data: ab }).promise;
+                    let text = '';
+                    for (let i = 1; i <= pdf.numPages; i++) {
+                        const page = await pdf.getPage(i);
+                        const content = await page.getTextContent();
+                        text += content.items.map(item => item.str).join(' ') + '\n';
+                    }
+                    lastExtractedText += `\n--- ${file.name} ---\n` + text;
+                    const items = extractFromText(text);
+                    items.forEach(item => item.sourceFile = file.name);
+                    extractedItems.push(...items);
+                } catch (err) { console.error('Error processing', file.name, err); }
+            }
+
+            // Remove duplicates
+            const unique = [];
+            extractedItems.forEach(item => {
+                if (!unique.some(u => u.title === item.title && u.date === item.date)) unique.push(item);
+            });
+            extractedItems = unique.sort((a, b) => new Date(a.date) - new Date(b.date));
+            renderExtractedItems();
+            document.getElementById('pdf-input').value = '';
+        }
+
+        function retryExtraction() {
+            const textarea = document.getElementById('manual-extract-text');
+            if (textarea) {
+                const text = textarea.value;
+                lastExtractedText = text;
+                extractedItems = extractFromText(text);
+                renderExtractedItems();
+            }
+        }
+
+        async function processPDF(file) {
+            const modal = document.getElementById('extraction-modal');
+            const body = document.getElementById('extraction-body');
+            modal.classList.add('active');
+            body.innerHTML = '<div class="loading"><div class="spinner"></div><p>Extracting...</p></div>';
+
+            try {
+                const ab = await file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument({ data: ab }).promise;
+                let text = '';
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const page = await pdf.getPage(i);
+                    const content = await page.getTextContent();
+                    text += content.items.map(item => item.str).join(' ') + '\n';
+                }
+                extractedItems = extractFromText(text);
+                renderExtractedItems();
+            } catch (err) { body.innerHTML = '<p>Error reading PDF</p>'; }
+            document.getElementById('pdf-input').value = '';
+        }
+
+        function extractFromText(text) {
+            const items = [];
+
+            // More flexible date patterns
+            const datePatterns = [
+                /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s*(\d{4})?\b/gi,
+                /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g,
+                /\b(\d{1,2})-(\d{1,2})(?:-(\d{2,4}))?\b/g
+            ];
+
+            // Type keywords - order matters (more specific first)
+            const typeKeywords = [
+                { type: 'exam', pattern: /\b(final\s*exam|final|exam\s*\d*)\b/i },
+                { type: 'midterm', pattern: /\b(midterm|mid-term|mid\s+term)\b/i },
+                { type: 'quiz', pattern: /\b(quiz\s*\d*|quizzes)\b/i },
+                { type: 'project', pattern: /\b(project|presentation)\b/i },
+                { type: 'assignment', pattern: /\b(assignment\s*\d*|homework\s*\d*|hw\s*\d*|paper|essay|report|lab\s*report|lab\s*\d*|problem\s*set|pset|reading|chapter|discussion|response)\b/i }
+            ];
+
+            // First approach: line-by-line scanning (good for tabular syllabi)
+            const lines = text.split(/\n+/);
+            lines.forEach(line => {
+                if (line.trim().length < 3) return;
+
+                // Check for any date in this line
+                let foundDate = null;
+                let dateMatch = null;
+                for (const pattern of datePatterns) {
+                    const matches = [...line.matchAll(new RegExp(pattern.source, 'gi'))];
+                    if (matches.length > 0) {
+                        dateMatch = matches[0][0];
+                        foundDate = parseExtractedDate(dateMatch);
+                        if (foundDate) break;
+                    }
+                }
+
+                if (!foundDate) return;
+
+                // Try to find a type
+                let type = null;
+                for (const { type: t, pattern } of typeKeywords) {
+                    if (pattern.test(line)) { type = t; break; }
+                }
+
+                // Even without explicit type, include if it has a date and looks like an item
+                if (!type && /\b(due|submit|deadline|test|chapter|week|read)\b/i.test(line)) {
+                    type = 'assignment';
+                }
+
+                if (!type) return;
+
+                // Extract title
+                let title = line.replace(dateMatch, '').trim();
+                title = title.replace(/^[\s\-:,•·→|]+|[\s\-:,•·→|]+$/g, '').trim();
+                title = title.replace(/\s+/g, ' ');
+
+                if (title.length > 80) title = title.substring(0, 80) + '...';
+                if (title.length < 2) title = type.charAt(0).toUpperCase() + type.slice(1);
+
+                items.push({
+                    id: Date.now() + Math.random(),
+                    title,
+                    type,
+                    date: foundDate,
+                    course: Object.keys(COURSES)[0],
+                    selected: true
+                });
+            });
+
+            // Second approach: sentence-based scanning (good for paragraph syllabi)
+            if (items.length === 0) {
+                text.split(/[.!?\n]+/).forEach(sentence => {
+                    if (sentence.trim().length < 5) return;
+
+                    let type = null;
+                    for (const { type: t, pattern } of typeKeywords) {
+                        if (pattern.test(sentence)) { type = t; break; }
+                    }
+                    if (!type) return;
+
+                    for (const pattern of datePatterns) {
+                        const matches = [...sentence.matchAll(new RegExp(pattern.source, 'gi'))];
+                        matches.forEach(match => {
+                            const date = parseExtractedDate(match[0]);
+                            if (date) {
+                                let title = sentence.replace(match[0], '').trim().replace(/^[\s\-:,]+|[\s\-:,]+$/g, '');
+                                if (title.length > 80) title = title.substring(0, 80) + '...';
+                                if (title.length < 3) title = type.charAt(0).toUpperCase() + type.slice(1);
+                                items.push({
+                                    id: Date.now() + Math.random(),
+                                    title,
+                                    type,
+                                    date,
+                                    course: Object.keys(COURSES)[0],
+                                    selected: true
+                                });
+                            }
+                        });
+                    }
+                });
+            }
+
+            // Remove duplicates
+            const unique = [];
+            items.forEach(item => {
+                if (!unique.some(u => u.title === item.title && u.date === item.date)) unique.push(item);
+            });
+            return unique.sort((a, b) => new Date(a.date) - new Date(b.date));
+        }
+
+        function parseExtractedDate(str) {
+            const months = {jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
+            const now = new Date();
+            const currentYear = now.getFullYear();
+            const currentMonth = now.getMonth();
+
+            // Month name format: "Jan 25" or "January 25, 2026"
+            const monthMatch = str.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2})(?:st|nd|rd|th)?,?\s*(\d{4})?\b/i);
+            if (monthMatch) {
+                const month = months[monthMatch[1].toLowerCase().substring(0,3)];
+                const day = parseInt(monthMatch[2]);
+                let year = monthMatch[3] ? parseInt(monthMatch[3]) : currentYear;
+                // If date is in past and no year specified, assume next year
+                if (!monthMatch[3] && (month < currentMonth || (month === currentMonth && day < now.getDate()))) {
+                    year = currentYear + 1;
+                }
+                return formatDateInput(new Date(year, month, day));
+            }
+
+            // Slash format with year: "1/25/2026" or "1/25/26"
+            const slashWithYear = str.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+            if (slashWithYear) {
+                let y = parseInt(slashWithYear[3]);
+                if (y < 100) y += 2000;
+                return formatDateInput(new Date(y, parseInt(slashWithYear[1])-1, parseInt(slashWithYear[2])));
+            }
+
+            // Slash format without year: "1/25"
+            const slashNoYear = str.match(/(\d{1,2})\/(\d{1,2})(?!\d)/);
+            if (slashNoYear) {
+                const month = parseInt(slashNoYear[1]) - 1;
+                const day = parseInt(slashNoYear[2]);
+                let year = currentYear;
+                if (month < currentMonth || (month === currentMonth && day < now.getDate())) {
+                    year = currentYear + 1;
+                }
+                return formatDateInput(new Date(year, month, day));
+            }
+
+            // Dash format: "1-25-2026" or "1-25"
+            const dashMatch = str.match(/(\d{1,2})-(\d{1,2})(?:-(\d{2,4}))?/);
+            if (dashMatch) {
+                const month = parseInt(dashMatch[1]) - 1;
+                const day = parseInt(dashMatch[2]);
+                let year = dashMatch[3] ? parseInt(dashMatch[3]) : currentYear;
+                if (dashMatch[3] && year < 100) year += 2000;
+                if (!dashMatch[3] && (month < currentMonth || (month === currentMonth && day < now.getDate()))) {
+                    year = currentYear + 1;
+                }
+                return formatDateInput(new Date(year, month, day));
+            }
+
+            return null;
+        }
+
+        function formatDateInput(date) { return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`; }
+
+        let lastExtractedText = '';
+
+        function renderExtractedItems() {
+            const body = document.getElementById('extraction-body');
+            if (extractedItems.length === 0) {
+                body.innerHTML = `
+                    <div style="text-align:center;padding:20px;">
+                        <p style="color:#666;margin-bottom:15px;">No items automatically detected.</p>
+                        <p style="font-size:0.8rem;color:#999;margin-bottom:15px;">The PDF may have an unusual format. Try the Quick Bulk Add instead, or paste text below:</p>
+                        <textarea id="manual-extract-text" rows="8" style="width:100%;padding:10px;border:2px solid #e0e0e0;border-radius:8px;font-size:0.8rem;font-family:monospace;" placeholder="Paste syllabus text here, or type items like:
+Quiz 1 - Jan 25
+Midterm - Feb 15
+Lab Report due March 5">${escapeHtml(lastExtractedText.substring(0, 2000))}</textarea>
+                        <button class="btn btn-primary" style="margin-top:10px;" onclick="retryExtraction()">Try Again</button>
+                        <button class="btn btn-secondary" style="margin-top:10px;margin-left:8px;" onclick="closeExtractionModal();openBulkAddModal();">Use Bulk Add</button>
+                    </div>
+                `;
+                return;
+            }
+
+            const courseOptions = Object.entries(COURSES).map(([name, cs]) =>
+                `<option value="${name}">${cs.short}</option>`
+            ).join('');
+
+            body.innerHTML = `
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Set all items to course:</label>
+                    <div style="display:flex;gap:6px;">
+                        <select id="bulk-course-select" style="flex:1;">
+                            <option value="">-- Keep individual --</option>
+                            ${courseOptions}
+                        </select>
+                        <button class="btn btn-secondary btn-small" onclick="applyBulkCourse()">Apply</button>
+                    </div>
+                </div>
+                <p style="margin-bottom:10px;color:#666;font-size:0.85rem;">Found ${extractedItems.length} item(s) - select course for each:</p>
+                <div style="max-height:45vh;overflow-y:auto;">
+                ${extractedItems.map((item, i) => {
+                    const cs = getCourseStyle(item.course || Object.keys(COURSES)[0]);
+                    return `
+                    <div class="todo-item" style="margin-bottom:8px;padding:10px;border-left:4px solid ${cs.color};">
+                        <input type="checkbox" ${item.selected ? 'checked' : ''} onchange="extractedItems[${i}].selected=!extractedItems[${i}].selected;renderExtractedItems();">
+                        <div style="flex:1;min-width:0;">
+                            <div style="font-size:0.85rem;font-weight:600;margin-bottom:4px;">${escapeHtml(item.title)}</div>
+                            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                <span class="item-type type-${item.type}" style="font-size:0.6rem;">${item.type.toUpperCase()}</span>
+                                <span style="font-size:0.75rem;color:#666;">${new Date(item.date).toLocaleDateString()}</span>
+                                <select style="font-size:0.75rem;padding:2px 4px;border-radius:4px;border:1px solid #ddd;" onchange="extractedItems[${i}].course=this.value;renderExtractedItems();">
+                                    ${Object.entries(COURSES).map(([name, c]) =>
+                                        `<option value="${name}" ${item.course === name ? 'selected' : ''}>${c.short}</option>`
+                                    ).join('')}
+                                </select>
+                            </div>
+                        </div>
+                    </div>`;
+                }).join('')}
+                </div>
+            `;
+        }
+
+        function selectAllExtracted(select) {
+            extractedItems.forEach(item => item.selected = select);
+            renderExtractedItems();
+        }
+
+        function applyBulkCourse() {
+            const course = document.getElementById('bulk-course-select').value;
+            if (course) {
+                extractedItems.forEach(item => item.course = course);
+                renderExtractedItems();
+            }
+        }
+
+        function closeExtractionModal() {
+            document.getElementById('extraction-modal').classList.remove('active');
+            extractedItems = [];
+            lastExtractedText = '';
+        }
+
+        async function importExtracted() {
+            const selected = extractedItems.filter(i => i.selected);
+            if (selected.length === 0) { alert('Select at least one item to import'); return; }
+
+            setSyncStatus('syncing');
+            let eventCount = 0, assignCount = 0;
+
+            for (const item of selected) {
+                const course = item.course || Object.keys(COURSES)[0];
+                const isEvent = ['quiz','midterm','exam'].includes(item.type);
+                const adaptive = getAdaptiveHours(item.type, course);
+                const newItem = {
+                    id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
+                    name: item.title,
+                    type: item.type,
+                    course,
+                    [isEvent ? 'date' : 'dueDate']: item.date,
+                    estimatedHours: adaptive.hours,
+                    completed: false,
+                    createdAt: new Date().toISOString()
+                };
+                const calc = calculatePriority(newItem);
+                newItem.calculatedPriority = calc.priority;
+                newItem.priorityScore = calc.score;
+
+                if (isEvent) {
+                    await saveToFirestore('events', newItem);
+                    eventCount++;
+                } else {
+                    await saveToFirestore('assignments', newItem);
+                    assignCount++;
+                }
+            }
+
+            setSyncStatus('synced');
+            closeExtractionModal();
+            alert(`Imported ${eventCount} event(s) and ${assignCount} assignment(s) successfully!`);
+        }
+
+        // ==================== BULK ADD MODAL ====================
+        function openBulkAddModal() {
+            document.getElementById('bulk-add-modal').classList.add('active');
+            document.getElementById('bulk-add-text').value = '';
+        }
+
+        function closeBulkAddModal() {
+            document.getElementById('bulk-add-modal').classList.remove('active');
+        }
+
+        function parseBulkAdd() {
+            const text = document.getElementById('bulk-add-text').value.trim();
+            const defaultCourse = document.getElementById('bulk-default-course').value;
+
+            if (!text) { alert('Enter at least one item'); return; }
+
+            const lines = text.split('\n').filter(l => l.trim());
+            extractedItems = [];
+
+            // Course name shortcuts
+            const courseShortcuts = {
+                'neuro': 'Fundamentals of Neuroscience',
+                'neuroscience': 'Fundamentals of Neuroscience',
+                'immuno': 'Immunology',
+                'immunology': 'Immunology',
+                'c&l': 'Conditioning and Learning',
+                'conditioning': 'Conditioning and Learning',
+                'ochem': 'Organic Chemistry 2',
+                'organic': 'Organic Chemistry 2',
+                'chem': 'Organic Chemistry 2',
+                'history': 'History of United States',
+                'us history': 'History of United States'
+            };
+
+            const typeKeywords = {
+                'final exam': 'exam', 'final': 'exam', 'exam': 'exam',
+                'midterm': 'midterm', 'mid-term': 'midterm', 'mid term': 'midterm',
+                'quiz': 'quiz', 'test': 'quiz',
+                'project': 'project',
+                'assignment': 'assignment', 'homework': 'assignment', 'hw': 'assignment',
+                'paper': 'assignment', 'essay': 'assignment', 'report': 'assignment', 'lab': 'assignment'
+            };
+
+            lines.forEach(line => {
+                const original = line.trim();
+                let type = 'assignment';
+                let course = defaultCourse;
+                let date = null;
+                let title = original;
+
+                // Try to extract type
+                const lowerLine = line.toLowerCase();
+                for (const [keyword, t] of Object.entries(typeKeywords)) {
+                    if (lowerLine.includes(keyword)) { type = t; break; }
+                }
+
+                // Try to extract course
+                for (const [shortcut, fullName] of Object.entries(courseShortcuts)) {
+                    if (lowerLine.includes(shortcut)) { course = fullName; break; }
+                }
+
+                // Try to extract date - multiple patterns
+                const datePatterns = [
+                    /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s*(\d{4})?\b/i,
+                    /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/
+                ];
+
+                for (const pattern of datePatterns) {
+                    const match = line.match(pattern);
+                    if (match) {
+                        date = parseExtractedDate(match[0]);
+                        title = line.replace(match[0], '').trim();
+                        break;
+                    }
+                }
+
+                // Clean up title - remove separators and extracted info
+                title = title.replace(/\s*[-–—]\s*/g, ' ').trim();
+                for (const shortcut of Object.keys(courseShortcuts)) {
+                    title = title.replace(new RegExp('\\b' + shortcut + '\\b', 'gi'), '').trim();
+                }
+                for (const keyword of Object.keys(typeKeywords)) {
+                    if (keyword.length > 3) {
+                        title = title.replace(new RegExp('\\b' + keyword + '\\b', 'gi'), '').trim();
+                    }
+                }
+                title = title.replace(/\s+/g, ' ').replace(/^[\s\-:,]+|[\s\-:,]+$/g, '').trim();
+
+                if (!title) title = type.charAt(0).toUpperCase() + type.slice(1);
+                if (!date) {
+                    // Default to 1 week from now if no date found
+                    const d = new Date();
+                    d.setDate(d.getDate() + 7);
+                    date = formatDateInput(d);
+                }
+
+                extractedItems.push({
+                    id: Date.now() + Math.random(),
+                    title,
+                    type,
+                    course,
+                    date,
+                    selected: true
+                });
+            });
+
+            closeBulkAddModal();
+            document.getElementById('extraction-modal').classList.add('active');
+            renderExtractedItems();
+        }
+
+        // ==================== HELPERS ====================
+        function formatDueDate(dateStr, daysLeft) {
+            if (daysLeft < 0) return `${Math.abs(daysLeft)}d overdue`;
+            if (daysLeft === 0) return 'Today';
+            if (daysLeft === 1) return 'Tomorrow';
+            if (daysLeft <= 7) return `${daysLeft}d left`;
+            return new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        }
+
+        function escapeHtml(text) { const div = document.createElement('div'); div.textContent = text; return div.innerHTML; }
+
+        // Refresh display every minute for timer updates
+        setInterval(() => { if (Object.keys(activeTimers).length > 0) renderTodos(); }, 60000);
+    </script>
+</body>
+</html>
